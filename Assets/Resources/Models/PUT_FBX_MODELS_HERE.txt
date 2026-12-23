@@ -1,0 +1,19 @@
+ضع ملفات الـ 16 مجسم بصيغة .fbx هنا بهذه الأسماء بالظبط:
+- worker_player.fbx
+- canopy.fbx
+- price_totem.fbx
+- pump_92.fbx
+- kiosk_market.fbx
+- car_wash.fbx
+- mobil1_shop.fbx
+- tuktuk.fbx
+- dabbaba.fbx
+- taxi.fbx
+- microbus.fbx
+- heavy_truck.fbx
+- loader.fbx
+- excavator.fbx
+- motorcycle.fbx
+- tanker_truck.fbx
+
+لو أي ملف ناقص، الكود في RuntimeBootstrap.cs هيحط بديل مؤقت مكانه تلقائيًا من غير ما اللعبة تقع.
