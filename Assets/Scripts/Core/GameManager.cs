@@ -70,6 +70,59 @@ namespace MisrPetroleum.Core
         public bool HasUpgrade(string id) => Data.OwnedUpgrades.Contains(id);
         public float GetTankMax() => HasUpgrade("u_giant_tanks") ? 2000f : 500f;
 
+        public float GetTankLevel(FuelType ft)
+        {
+            switch (ft)
+            {
+                case FuelType.Gasoline92: return Data.Tank92;
+                case FuelType.Gasoline95: return Data.Tank95;
+                case FuelType.Gasoline80: return Data.Tank80;
+                case FuelType.Diesel:     return Data.TankDiesel;
+                case FuelType.NaturalGas: return Data.TankGas;
+                default: return 0f;
+            }
+        }
+
+        public void ConsumeFuel(FuelType ft, float liters)
+        {
+            switch (ft)
+            {
+                case FuelType.Gasoline92: Data.Tank92 = Mathf.Max(0f, Data.Tank92 - liters); break;
+                case FuelType.Gasoline95: Data.Tank95 = Mathf.Max(0f, Data.Tank95 - liters); break;
+                case FuelType.Gasoline80: Data.Tank80 = Mathf.Max(0f, Data.Tank80 - liters); break;
+                case FuelType.Diesel:     Data.TankDiesel = Mathf.Max(0f, Data.TankDiesel - liters); break;
+                case FuelType.NaturalGas: Data.TankGas = Mathf.Max(0f, Data.TankGas - liters); break;
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public bool TryRefillTank(FuelType ft, out string message)
+        {
+            float max = GetTankMax();
+            float cur = GetTankLevel(ft);
+            float needed = Mathf.Max(0f, max - cur);
+            if (needed < 10f) { message = "الخزان مليان بالفعل"; return false; }
+            float unitCost = GameData.Fuels[ft].WholesaleCostPerLiter;
+            if (HasUpgrade("u_bulk_discount")) unitCost *= 0.85f;
+            int cost = Mathf.RoundToInt(needed * unitCost);
+            if (Data.Cash < cost) { message = $"ناقصك {cost - Mathf.FloorToInt(Data.Cash)} ج.م لطلب الصهريج"; return false; }
+
+            Data.Cash = Mathf.Round((Data.Cash - cost) * 100f) / 100f;
+            switch (ft)
+            {
+                case FuelType.Gasoline92: Data.Tank92 = max; break;
+                case FuelType.Gasoline95: Data.Tank95 = max; break;
+                case FuelType.Gasoline80: Data.Tank80 = max; break;
+                case FuelType.Diesel:     Data.TankDiesel = max; break;
+                case FuelType.NaturalGas: Data.TankGas = max; break;
+            }
+            message = $"تم تفريغ صهريج {GameData.Fuels[ft].ArabicName} (-{cost} ج.م)";
+            Announce(message, false);
+            Save();
+            OnStateChanged?.Invoke();
+            return true;
+        }
+
         public bool IsStageComplete(int stageNum) =>
             GameData.StageItems.Where(i => i.StageNum == stageNum).All(i => HasItem(i.Id));
 
@@ -79,6 +132,10 @@ namespace MisrPetroleum.Core
             return 7;
         }
 
+        public bool HasAnyWorker() =>
+            HasItem("w_karim") || HasItem("w_youssef") || HasItem("w_hossam") ||
+            HasItem("w_tarek") || HasItem("w_mohamed") || HasItem("w_hassan");
+
         public bool TryBuyStageItem(string itemId, out string message)
         {
             var item = GameData.StageItems.FirstOrDefault(i => i.Id == itemId);
@@ -86,7 +143,7 @@ namespace MisrPetroleum.Core
             if (HasItem(itemId)) { message = "تم شراؤه بالفعل"; return false; }
             if (item.StageNum > 1 && !IsStageComplete(item.StageNum - 1))
             {
-                message = $"مقفول — أتمم مرحلة {item.StageNum - 1} بالكامل أولاً";
+                message = $"مقفول — أتمم مرحلة {item.StageNum - 1} أولاً";
                 return false;
             }
             if (Data.Cash < item.Price)
@@ -104,6 +161,30 @@ namespace MisrPetroleum.Core
             return true;
         }
 
+        public bool TryBuyUpgrade(string upgradeId, out string message)
+        {
+            var u = GameData.Upgrades.FirstOrDefault(x => x.Id == upgradeId);
+            if (u == null) { message = "ترقية غير موجودة"; return false; }
+            if (HasUpgrade(upgradeId)) { message = "مفعلة بالفعل"; return false; }
+            if (GetCurrentStage() < u.MinStage) { message = $"مقفولة — بتفتح من مرحلة {u.MinStage}"; return false; }
+            if (!string.IsNullOrEmpty(u.PreviousUpgradeId) && !HasUpgrade(u.PreviousUpgradeId))
+            { message = "مقفولة — افتح الترقية اللي قبلها أولاً"; return false; }
+            if (!string.IsNullOrEmpty(u.RequiredOwnedItem) && !HasItem(u.RequiredOwnedItem))
+            { message = "مقفولة — ابني المرفق بتاعها الأول"; return false; }
+            if (u.RequiresAnyWorker && !HasAnyWorker())
+            { message = "مقفولة — وظّف عامل واحد على الأقل"; return false; }
+            if (Data.Cash < u.Price) { message = $"ناقصك {Mathf.CeilToInt(u.Price - Data.Cash)} ج.م"; return false; }
+
+            Data.Cash = Mathf.Round((Data.Cash - u.Price) * 100f) / 100f;
+            Data.OwnedUpgrades.Add(u.Id);
+            if (u.Id == "u_energy100") { Data.MaxEnergy = 100f; Data.Energy = 100f; }
+            message = $"تمت الترقية: {u.ArabicName} (-{u.Price} ج.م)";
+            Announce(message, false);
+            Save();
+            OnStateChanged?.Invoke();
+            return true;
+        }
+
         public void AddCash(float amount, string reason)
         {
             float exact = Mathf.Round(amount * 100f) / 100f;
@@ -112,22 +193,14 @@ namespace MisrPetroleum.Core
             OnStateChanged?.Invoke();
         }
 
-        public void Announce(string msg, bool isWarning) => OnAnnouncement?.Invoke(msg, isWarning);
-
-        public int ComputeOfflineEarnings()
+        public void ToggleMute()
         {
-            if (Data.LastSavedUtcTicks <= 0) return 0;
-            double secs = (DateTime.UtcNow - new DateTime(Data.LastSavedUtcTicks, DateTimeKind.Utc)).TotalSeconds;
-            if (secs < 45) return 0;
-            double mins = Math.Min(240.0, secs / 60.0);
-            float ratePerMin = 25f
-                + (HasItem("w_karim") ? 40f : 0f)
-                + (HasItem("w_youssef") ? 35f : 0f)
-                + (HasItem("w_tarek") ? 45f : 0f)
-                + (HasItem("w_mohamed") ? 60f : 0f)
-                + (HasItem("w_hassan") ? 65f : 0f);
-            return Mathf.Max(20, Mathf.RoundToInt((float)(mins * ratePerMin)));
+            Data.Muted = !Data.Muted;
+            Save();
+            OnStateChanged?.Invoke();
         }
+
+        public void Announce(string msg, bool isWarning) => OnAnnouncement?.Invoke(msg, isWarning);
 
         public void Save()
         {

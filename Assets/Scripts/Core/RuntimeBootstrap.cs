@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using MisrPetroleum.Player;
+using MisrPetroleum.Gameplay;
+using MisrPetroleum.UI;
 
 namespace MisrPetroleum.Core
 {
@@ -69,6 +71,7 @@ namespace MisrPetroleum.Core
             SpawnStationStructures();
             SpawnVehicles();
 
+            AttachGameplaySystems();
             LogMissingModelsSummary();
         }
 
@@ -448,6 +451,17 @@ namespace MisrPetroleum.Core
                 mat.color = color;
                 renderer.material = mat;
             }
+        }
+
+
+        private void AttachGameplaySystems()
+        {
+            if (FindObjectOfType<StationAudio>() == null)
+                new GameObject("StationAudio").AddComponent<StationAudio>();
+            if (FindObjectOfType<FuelingSystem>() == null)
+                new GameObject("FuelingSystem").AddComponent<FuelingSystem>();
+            if (FindObjectOfType<StationUI>() == null)
+                new GameObject("StationUI").AddComponent<StationUI>();
         }
 
         private void LogMissingModelsSummary()
